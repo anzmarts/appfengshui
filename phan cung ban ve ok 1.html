@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phần Mềm Phong Thủy</title>
+    <style>
+        body {
+            margin: 0; padding: 0; font-family: Arial, sans-serif;
+            background-color: #2c3e50; color: #ecf0f1; display: flex;
+            height: 100vh; overflow: hidden;
+        }
+
+        .sidebar {
+            width: 360px; background-color: #34495e; padding: 20px;
+            box-sizing: border-box; overflow-y: auto; box-shadow: 2px 0 10px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        .sidebar h3 {
+            margin-top: 0; font-size: 16px; border-bottom: 1px solid #7f8c8d;
+            padding-bottom: 8px; color: #f1c40f;
+        }
+
+        .control-group {
+            margin-bottom: 15px; background: #2c3e50; padding: 12px; border-radius: 8px;
+        }
+
+        .control-group label {
+            display: block; margin-bottom: 6px; font-size: 13px; font-weight: bold;
+        }
+
+        input[type="file"], select, input[type="number"], button {
+            width: 100%; padding: 8px; margin-bottom: 8px; border-radius: 4px;
+            border: none; box-sizing: border-box; font-size: 13px;
+        }
+
+        button {
+            background-color: #e74c3c; color: white; font-weight: bold;
+            cursor: pointer; transition: background 0.2s;
+        }
+
+        button:hover { background-color: #c0392b; }
+        button.btn-blue { background-color: #3498db; }
+        button.btn-blue:hover { background-color: #2980b9; }
+        button.btn-green { background-color: #2ecc71; }
+        button.btn-green:hover { background-color: #27ae60; }
+        button.btn-export { background-color: #9b59b6; font-size: 14px; padding: 12px; margin-top: 10px; }
+        button.btn-export:hover { background-color: #8e44ad; }
+
+        input[type="range"] { width: 100%; cursor: pointer; margin-bottom: 8px; }
+
+        .dynamic-config {
+            background-color: #1a252f; padding: 10px; border-radius: 6px;
+            margin-top: 5px; border: 1px solid #7f8c8d; display: none;
+        }
+        
+        .phi-tinh-flex { display: flex; gap: 10px; }
+        .phi-tinh-flex div { flex: 1; }
+        .legend { font-size: 11px; text-align: center; margin-top: 5px; }
+
+        .workspace-container {
+            flex-grow: 1; position: relative; background-color: #ecf0f1;
+            overflow: auto; display: flex; align-items: center; justify-content: center;
+        }
+
+        .workspace { 
+            position: relative; 
+            transform-origin: center center;
+            margin: auto;
+        }
+        #floorplan { display: block; max-width: none; }
+        #draw-layer { position: absolute; top: 0; left: 0; z-index: 2; cursor: crosshair; }
+
+        #compass-wrapper {
+            position: absolute; z-index: 3; transform: translate(-50%, -50%);
+            display: none; mix-blend-mode: multiply; pointer-events: none;
+        }
+
+        #compass-core {
+            width: 100%; height: 100%; position: relative; pointer-events: auto;
+        }
+
+        #luopan {
+            width: 100%; height: 100%; border-radius: 50%;
+            cursor: grab; user-select: none; -webkit-user-drag: none;
+        }
+        
+        #codeCompassCanvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border-radius: 50%; cursor: grab;
+        }
+
+        #luopan:active, #codeCompassCanvas:active { cursor: grabbing; }
+
+        .crosshair-y, .crosshair-x {
+            position: absolute; background-color: rgba(255, 0, 0, 0.6); pointer-events: none;
+        }
+        .crosshair-y { top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); }
+        .crosshair-x { left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%); }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        
+        <h3>1. Bản Vẽ Sơ Đồ</h3>
+        <div class="control-group">
+            <input type="file" id="imageUpload" accept="image/*">
+            <button onclick="clearSession()">Xóa Bản Vẽ & Làm Mới</button>
+            <label>Thu phóng bản vẽ (Zoom):</label>
+            <input type="range" id="zoomLevel" min="0.1" max="3" step="0.05" value="1">
+        </div>
+
+        <h3>2. Định Tâm & Khớp Hướng</h3>
+        <div class="control-group">
+            <div class="phi-tinh-flex">
+                <button class="btn-blue" id="btnUndo" onclick="undoPoint()">Undo</button>
+                <button class="btn-green" id="btnLock" onclick="lockAndCenter()">Khóa Tâm</button>
+            </div>
+            <button class="btn-blue" id="btnUnlock" style="display:none; margin-top:8px;" onclick="unlockPlan()">Sửa tâm</button>
+            
+            <hr style="border-color:#7f8c8d; margin: 12px 0;">
+            <label>Hướng mặt tiền bản vẽ (trực quan):</label>
+            <select id="mainDirection" onchange="applyDirection()">
+                <option value="0">0° (Trên)</option>
+                <option value="90">90° (Phải)</option>
+                <option value="180">180° (Dưới)</option>
+                <option value="270">270° (Trái)</option>
+            </select>
+            <label>Hướng nhà (đo la bàn):</label>
+            <input type="number" id="inputDegree" placeholder="Độ số đo đạc..." oninput="applyDirection()">
+            <p id="currentAngleText" style="font-size: 13px; font-weight: bold; text-align: center; color: #f1c40f; margin: 8px 0 0 0;">Xoay Bắc: 0°</p>
+        </div>
+	<h3>3. Chọn Loại La Bàn</h3>
+        <div class="control-group">
+            <label>Loại mặt La Kinh:</label>
+            <select id="compassSelect">
+                <option value="code_24sonhuong">24 Sơn Hướng (+Thủy Pháp Trường Sinh)</option>
+                <option value="code_phitinh">Huyền Không Phi Tinh (Sơn/Hướng/Vận/Năm)</option>
+                <option value="code_batquai">La bàn Bát Quái (+Kiêng Kị Bếp & WC)</option>
+                <option value="sudungrieng.png">Tổng Hợp (Sử dụng riêng)</option>
+                <option value="canban.png">Bát Quái</option>
+                <option value="bat quai.png">24 sơn hướng</option>
+                <option value="thiendianhan.png">Thiên Địa Nhân</option>
+                <option value="thaudialong60.png">60 Thấu Địa Long</option>
+                <option value="xuyensonlong72.png">72 Xuyên Sơn Long</option>
+                <option value="phankim120.png">120 Phân Kim</option>
+            </select>
+            
+            <div id="kiengKiConfig" class="dynamic-config">
+                <label style="color:#f1c40f;">Bố trí Không gian (Kiêng Kị):</label>
+                <select id="kiengkiMode" onchange="updateCompassView()">
+                    <option value="off">Tắt</option>
+                    <option value="bep">Vị Trí Đặt Bếp</option>
+                    <option value="wc">Vị Trí Toilet / Bể Phốt</option>
+                </select>
+                <div class="legend" style="margin-top: 8px;">
+                    <span style="color:#e74c3c; font-weight:bold;">Đỏ: Đại Kị</span> | 
+                    <span style="color:#f39c12; font-weight:bold;">Cam: Hạn Chế</span> | 
+                    <span style="color:#2ecc71; font-weight:bold;">Xanh: Khuyến Nghị</span>
+                </div>
+            </div>
+
+            <div id="truongSinhConfig" class="dynamic-config">
+                <label style="color:#e74c3c;">Thủy Pháp Trường Sinh (Tam Hợp):</label>
+                <select id="tsMode" onchange="updateCompassView()">
+                    <option value="off">Tắt</option>
+                    <option value="thuan">Dương Cục</option>
+                    <option value="nghich">Âm Cục</option>
+                </select>
+            </div>
+
+            <div id="phiTinhConfig" class="dynamic-config">
+                <div class="phi-tinh-flex">
+                    <div>
+                        <label>Vận (1-9):</label>
+                        <input type="number" id="inputVan" min="1" max="9" value="9" oninput="updateCompassView()">
+                    </div>
+                    <div>
+                        <label>Năm (YYYY):</label>
+                        <input type="number" id="inputNam" value="2024" oninput="updateCompassView()">
+                    </div>
+                </div>
+                <div class="legend" style="margin-top: 8px; line-height: 1.5;">
+                    <span style="color:#27ae60; font-weight:bold;">Sơn</span> - 
+                    <span style="color:#e74c3c; font-weight:bold;">Hướng</span> <br>
+                    <span style="color:#2c3e50; font-weight:bold;">Vận</span> - 
+                    <span style="color:#2980b9; font-weight:bold;">Năm</span>
+                </div>
+            </div>
+
+            <label style="margin-top: 10px;">Kích thước / Thu phóng La bàn:</label>
+            <input type="range" id="compassSize" min="200" max="1600" value="650">
+        </div>
+
+        <button class="btn-export" onclick="exportImage()">💾 TẢI ẢNH KẾT QUẢ KÈM WATERMARK</button>
+    </div>
+
+    <div class="workspace-container" id="workspaceContainer">
+        <div class="workspace" id="workspace">
+            <img id="floorplan" src="" style="display:none;" alt="Bản vẽ">
+            <canvas id="draw-layer"></canvas>
+            
+            <div id="compass-wrapper">
+                <div id="compass-core">
+                    <img src="" id="luopan" alt="La bàn ảnh" style="display:none;">
+                    <canvas id="codeCompassCanvas" width="1200" height="1200" style="display:none;"></canvas>
+                </div>
+                <div class="crosshair-y"></div>
+                <div class="crosshair-x"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('imageUpload');
+        const floorplan = document.getElementById('floorplan');
+        const canvas = document.getElementById('draw-layer');
+        const ctx = canvas.getContext('2d');
+        const workspace = document.getElementById('workspace');
+        const compassWrapper = document.getElementById('compass-wrapper');
+        const compassCore = document.getElementById('compass-core');
+        const luopan = document.getElementById('luopan');
+        const codeCanvas = document.getElementById('codeCompassCanvas');
+        const compassSelect = document.getElementById('compassSelect');
+        const compassSizeSlider = document.getElementById('compassSize');
+        const zoomSlider = document.getElementById('zoomLevel');
+        const btnLock = document.getElementById('btnLock');
+        const btnUnlock = document.getElementById('btnUnlock');
+        const btnUndo = document.getElementById('btnUndo');
+        
+        let points = []; let isLocked = false;
+        let currentRotation = 0; let isDraggingCompass = false; let startAngle = 0;
+
+        window.onload = function() { updateCompassView(); }
+
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                floorplan.src = event.target.result;
+                floorplan.style.display = 'block';
+                floorplan.onload = function() {
+                    canvas.width = floorplan.naturalWidth;
+                    canvas.height = floorplan.naturalHeight;
+                    workspace.style.width = floorplan.naturalWidth + 'px';
+                    workspace.style.height = floorplan.naturalHeight + 'px';
+                    resetPoints();
+                }
+            };
+            reader.readAsDataURL(file);
+        });
+
+        compassSelect.addEventListener('change', updateCompassView);
+        compassSizeSlider.addEventListener('input', resizeCompass);
+
+        function resizeCompass() {
+            compassWrapper.style.width = compassSizeSlider.value + 'px';
+            compassWrapper.style.height = compassSizeSlider.value + 'px';
+        }
+
+        function updateCompassView() {
+            const val = compassSelect.value;
+            document.getElementById('kiengKiConfig').style.display = (val === 'code_batquai') ? 'block' : 'none';
+            document.getElementById('truongSinhConfig').style.display = (val === 'code_24sonhuong') ? 'block' : 'none';
+            document.getElementById('phiTinhConfig').style.display = (val === 'code_phitinh') ? 'block' : 'none';
+            if (val.startsWith('code_')) {
+                luopan.style.display = 'none'; codeCanvas.style.display = 'block'; drawCodeCompass(val);
+            } else {
+                codeCanvas.style.display = 'none'; luopan.style.display = 'block'; luopan.src = val;
+            }
+            resizeCompass();
+        }
+
+        zoomSlider.addEventListener('input', function() { workspace.style.transform = `scale(${this.value})`; });
+
+        canvas.addEventListener('click', function(e) {
+            if (isLocked) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            points.push({x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY});
+            drawPolygon();
+        });
+
+        function drawPolygon() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (points.length === 0) return;
+            ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
+            for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+            if (points.length > 2) ctx.closePath();
+            ctx.strokeStyle = '#3498db'; ctx.lineWidth = 3; ctx.stroke();
+            ctx.fillStyle = 'rgba(52, 152, 219, 0.25)'; ctx.fill();
+            points.forEach(p => {
+                ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fillStyle = '#e74c3c'; ctx.fill();
+            });
+        }
+
+        function undoPoint() { if (isLocked || points.length === 0) return; points.pop(); drawPolygon(); }
+        
+        function lockAndCenter() {
+            if (points.length < 3) { alert("Click ít nhất 3 điểm!"); return; }
+            let signedArea = 0; let cx = 0; let cy = 0; let pts = [...points, points[0]];
+            for (let i = 0; i < points.length; i++) {
+                let a = pts[i].x * pts[i + 1].y - pts[i + 1].x * pts[i].y;
+                signedArea += a; cx += (pts[i].x + pts[i + 1].x) * a; cy += (pts[i].y + pts[i + 1].y) * a;
+            }
+            signedArea *= 0.5; if (signedArea === 0) return;
+            
+            const centerX = cx / (6 * signedArea); const centerY = cy / (6 * signedArea);
+
+            ctx.beginPath();
+            for (let i = 0; i < points.length; i++) {
+                let sx = centerX + (points[i].x - centerX) / 3;
+                let sy = centerY + (points[i].y - centerY) / 3;
+                if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(231, 76, 60, 0.4)'; ctx.fill();
+            ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2; ctx.stroke();
+
+            ctx.beginPath(); ctx.arc(centerX, centerY, 8, 0, Math.PI * 2); ctx.fillStyle = '#f1c40f'; ctx.fill();
+            ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke();
+            
+            compassWrapper.style.left = centerX + 'px'; compassWrapper.style.top = centerY + 'px'; compassWrapper.style.display = 'block';
+            isLocked = true; btnLock.style.display = 'none'; btnUnlock.style.display = 'inline-block'; btnUndo.disabled = true; canvas.style.cursor = 'default';
+        }
+        
+        function unlockPlan() {
+            isLocked = false; btnLock.style.display = 'inline-block'; btnUnlock.style.display = 'none'; btnUndo.disabled = false; canvas.style.cursor = 'crosshair'; compassWrapper.style.display = 'none'; drawPolygon();
+        }
+
+        function applyDirection() {
+            const mainDir = parseInt(document.getElementById('mainDirection').value) || 0;
+            const inputDeg = parseFloat(document.getElementById('inputDegree').value);
+            if (!isNaN(inputDeg)) {
+                currentRotation = mainDir - inputDeg; 
+                compassCore.style.transform = `rotate(${currentRotation}deg)`;
+                let actualDegree = (mainDir - currentRotation) % 360; 
+                if (actualDegree < 0) actualDegree += 360;
+                document.getElementById('currentAngleText').innerText = `Xoay Bắc: ${Math.round(actualDegree)}°`;
+            }
+            updateCompassView();
+        }
+
+        function getCenter(element) { const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; }
+        function getAngle(x, y, center) { return Math.atan2(y - center.y, x - center.x) * (180 / Math.PI); }
+        
+        function startRotate(e) {
+            isDraggingCompass = true; compassCore.style.transition = 'none';
+            const ce = e.touches ? e.touches[0] : e;
+            startAngle = getAngle(ce.clientX, ce.clientY, getCenter(compassCore)) - currentRotation;
+        }
+
+        function rotate(e) {
+            if (!isDraggingCompass) return; e.preventDefault();
+            const ce = e.touches ? e.touches[0] : e;
+            currentRotation = getAngle(ce.clientX, ce.clientY, getCenter(compassCore)) - startAngle;
+            compassCore.style.transform = `rotate(${currentRotation}deg)`;
+            
+            const mainDir = parseInt(document.getElementById('mainDirection').value) || 0;
+            let actualDegree = (mainDir - currentRotation) % 360; 
+            if (actualDegree < 0) actualDegree += 360;
+            
+            document.getElementById('inputDegree').value = Math.round(actualDegree * 10) / 10;
+            document.getElementById('currentAngleText').innerText = `Xoay Bắc: ${Math.round(actualDegree)}°`;
+        }
+
+        function stopRotate() { 
+            if(isDraggingCompass) {
+                isDraggingCompass = false; 
+                compassCore.style.transition = 'transform 0.1s ease-out'; 
+                updateCompassView(); 
+            }
+        }
+
+        [luopan, codeCanvas].forEach(el => { el.addEventListener('mousedown', startRotate); el.addEventListener('touchstart', startRotate, {passive: false}); });
+        document.addEventListener('mousemove', rotate); document.addEventListener('touchmove', rotate, {passive: false});
+        document.addEventListener('mouseup', stopRotate); document.addEventListener('touchend', stopRotate);
+
+        function clearSession() {
+            fileInput.value = ''; floorplan.src = ''; floorplan.style.display = 'none'; compassWrapper.style.display = 'none'; document.getElementById('inputDegree').value = '';
+            zoomSlider.value = 1; workspace.style.transform = 'scale(1)'; unlockPlan(); resetPoints();
+        }
+        function resetPoints() { points = []; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+
+        function exportImage() {
+            if (!floorplan.src || floorplan.style.display === 'none') { alert("Vui lòng tải bản vẽ lên!"); return; }
+            const expCanvas = document.createElement('canvas'); const expCtx = expCanvas.getContext('2d');
+            expCanvas.width = canvas.width; expCanvas.height = canvas.height;
+            expCtx.drawImage(floorplan, 0, 0); expCtx.drawImage(canvas, 0, 0);
+            if (compassWrapper.style.display !== 'none') {
+                const cx = parseFloat(compassWrapper.style.left); const cy = parseFloat(compassWrapper.style.top); const size = parseFloat(compassSizeSlider.value);
+                expCtx.save(); expCtx.globalCompositeOperation = 'multiply'; expCtx.translate(cx, cy); expCtx.rotate(currentRotation * Math.PI / 180);
+                expCtx.drawImage(compassSelect.value.startsWith('code_') ? codeCanvas : luopan, -size/2, -size/2, size, size); expCtx.restore();
+                expCtx.fillStyle = 'rgba(255, 0, 0, 0.6)'; expCtx.fillRect(cx-1, cy-size/2, 2, size); expCtx.fillRect(cx-size/2, cy-1, size, 2);
+            }
+
+            expCtx.save();
+            const text = "Cố vấn Phong thủy 0942.692.333";
+            const fontSize = Math.max(20, expCanvas.width / 25); 
+            expCtx.font = `bold ${fontSize}px Arial`;
+            expCtx.textAlign = 'center'; expCtx.textBaseline = 'middle';
+            expCtx.lineWidth = 3; expCtx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            expCtx.strokeText(text, expCanvas.width / 2, expCanvas.height / 2);
+            expCtx.fillStyle = 'rgba(0, 0, 0, 0.3)'; 
+            expCtx.fillText(text, expCanvas.width / 2, expCanvas.height / 2);
+            expCtx.restore();
+
+            const link = document.createElement('a'); link.download = 'BanVe_PhongThuy.png'; link.href = expCanvas.toDataURL('image/png'); link.click();
+        }
+
+        // =======================
+        // PHONG THỦY LOGIC (CUSTOM THEO LƯỢNG THIÊN XÍCH MỚI CỦA USER)
+        // =======================
+        const kiengKiData = {
+            bep: [
+                {m: "Tý", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"}, {m: "Quý", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"}, 
+                {m: "Sửu", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"}, {m: "Cấn", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"}, {m: "Dần", c: "rgba(46,204,113,0.85)", t: "ĐẶT BẾP TỐT"},
+                {m: "Giáp", c: "rgba(46,204,113,0.85)", t: "ĐẶT BẾP TỐT"}, {m: "Mão", c: "rgba(46,204,113,0.85)", t: "ĐẶT BẾP TỐT"}, {m: "Ất", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"},
+                {m: "Thìn", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"}, {m: "Khôn", c: "rgba(189,195,199,0.5)", t: "ĐẶT BẾP TỐT"}, {m: "Tị", c: "rgba(189,195,199,0.5)", t: "ĐẶT BẾP TỐT"},
+                {m: "Bính", c: "rgba(46,204,113,0.85)", t: "TỐT"}, {m: "Ngọ", c: "rgba(46,204,113,0.85)", t: "TỐT"}, {m: "Đinh", c: "rgba(46,204,113,0.85)", t: "TỐT"},
+                {m: "Mùi", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"}, {m: "Tốn", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"}, {m: "Thân", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ ĐẶT BẾP"},
+                {m: "Canh", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ"}, {m: "Dậu", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ"}, {m: "Tân", c: "rgba(243,156,18,0.85)", t: "HẠN CHẾ"},
+                {m: "Tuất", c: "rgba(243,156,18,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"}, {m: "Càn", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"}, {m: "Hợi", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"},
+                {m: "Nhâm", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ ĐẶT BẾP"}
+            ],
+            wc: [
+                {m: "Tý", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Quý", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"},
+                {m: "Sửu", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"}, {m: "Cấn", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"}, {m: "Dần", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"},
+                {m: "Giáp", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"}, {m: "Mão", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"}, {m: "Ất", c: "rgba(189,195,199,0.5)", t: "HẠN CHẾ WC"},
+                {m: "Thìn", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Khôn", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Tị", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"},
+                {m: "Bính", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Ngọ", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Đinh", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"},
+                {m: "Mùi", c: "rgba(46,204,113,0.85)", t: "KHUYẾN NGHỊ WC"}, {m: "Tốn", c: "rgba(46,204,113,0.85)", t: "KHUYẾN NGHỊ WC"}, {m: "Thân", c: "rgba(46,204,113,0.85)", t: "KHUYẾN NGHỊ WC"},
+                {m: "Canh", c: "rgba(46,204,113,0.85)", t: "TỐT"}, {m: "Dậu", c: "rgba(46,204,113,0.85)", t: "TỐT"}, {m: "Tân", c: "rgba(46,204,113,0.85)", t: "TỐT"},
+                {m: "Tuất", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Càn", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}, {m: "Hợi", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"},
+                {m: "Nhâm", c: "rgba(231,76,60,0.85)", t: "ĐẠI KỊ WC"}
+            ]
+        };
+
+        // Thuật toán phi tinh (Bắt buộc chạy theo Path của User)
+        function getFlyingStars(baseStar, direction = 1) {
+            // Mapping đúng quỹ đạo bay yêu cầu (từ tâm 5 ra 6(Càn NW), 7(Ly Nam), 8(Cấn ĐB)...)
+            const pathAngles = { 
+                1: 315, // Bay từ 5 tới 6 (Càn, NW)
+                2: 180, // Bay từ 6 tới 7 (Ly, Nam)
+                3: 45,  // Bay từ 7 tới 8 (Cấn, ĐB)
+                4: 270, // Bay từ 8 tới 9 (Đoài, Tây)
+                5: 0,   // Bay từ 9 tới 1 (Khảm, Bắc)
+                6: 135, // Bay từ 1 tới 2 (Khôn, ĐN)
+                7: 90,  // Bay từ 2 tới 3 (Chấn, Đông)
+                8: 225  // Bay từ 3 tới 4 (Tốn, TN)
+            };
+            let stars = { center: baseStar, dirs: {} };
+            for(let i = 1; i <= 8; i++) {
+                let star = baseStar + direction * i;
+                while(star > 9) star -= 9;
+                while(star <= 0) star += 9;
+                stars.dirs[pathAngles[i]] = star;
+            }
+            return stars;
+        }
+
+        function drawCodeCompass(type) {
+            const c = document.getElementById('codeCompassCanvas'); const cc = c.getContext('2d'); const cx = 600, cy = 600; 
+            cc.clearRect(0, 0, 1200, 1200); cc.beginPath(); cc.arc(cx, cy, 580, 0, 2 * Math.PI); cc.fillStyle = '#ffffff'; cc.fill(); cc.strokeStyle = '#2c3e50'; cc.lineWidth = 5; cc.stroke();
+            
+            if (type === 'code_batquai' || type === 'code_phitinh') {
+                // SƠ ĐỒ BÁT QUÁI ĐÃ UPDATE HOÀN TOÀN THEO TỌA ĐỘ MỚI
+                const sectors = [ 
+                    { name: "KHẢM (1)", symbol: "☵", angle: 0, col: "#e3f2fd" }, 
+                    { name: "CẤN (8)", symbol: "☶", angle: 45, col: "#f5f5f5" }, 
+                    { name: "CHẤN (3)", symbol: "☳", angle: 90, col: "#e8f5e9" }, 
+                    { name: "KHÔN (2)", symbol: "☷", angle: 135, col: "#e8f5e9" }, // ĐN: Khôn 2
+                    { name: "LY (7)", symbol: "☲", angle: 180, col: "#ffebee" },  // Nam: Ly 7
+                    { name: "TỐN (4)", symbol: "☴", angle: 225, col: "#f5f5f5" }, // TN: Tốn 4
+                    { name: "ĐOÀI (9)", symbol: "☱", angle: 270, col: "#fff3e0" }, // Tây: Đoài 9
+                    { name: "CÀN (6)", symbol: "☰", angle: 315, col: "#fff3e0" } 
+                ];
+                
+                sectors.forEach(s => {
+                    const sRad = (s.angle - 22.5 - 90) * Math.PI / 180; const eRad = (s.angle + 22.5 - 90) * Math.PI / 180;
+                    cc.beginPath(); cc.moveTo(cx, cy); cc.arc(cx, cy, 530, sRad, eRad); cc.closePath(); cc.fillStyle = s.col; cc.fill(); cc.lineWidth = 2; cc.strokeStyle = '#34495e'; cc.stroke();
+                });
+                
+                if (type === 'code_batquai') {
+                    sectors.forEach(s => { cc.save(); cc.translate(cx, cy); cc.rotate(s.angle * Math.PI / 180); cc.fillStyle = '#2c3e50'; cc.font = 'bold 24px Arial'; cc.textAlign = 'center'; cc.fillText(s.name, 0, -450); cc.fillStyle = '#000000'; cc.font = '75px Arial'; cc.fillText(s.symbol, 0, -320); cc.restore(); });
+                    let kkMode = document.getElementById('kiengkiMode').value;
+                    if (kkMode !== 'off') {
+                        const data = kiengKiData[kkMode];
+                        for (let i = 0; i < 24; i++) {
+                            const angle = i * 15; const sRad = (angle - 7.5 - 90) * Math.PI / 180; const eRad = (angle + 7.5 - 90) * Math.PI / 180;
+                            cc.beginPath(); cc.arc(cx, cy, 530, sRad, eRad); cc.arc(cx, cy, 390, eRad, sRad, true); cc.closePath(); cc.fillStyle = data[i].c; cc.fill(); cc.lineWidth = 1; cc.strokeStyle = '#2c3e50'; cc.stroke();
+                            cc.save(); cc.translate(cx, cy); cc.rotate(angle * Math.PI / 180); cc.fillStyle = '#ffffff'; cc.font = 'bold 18px Arial'; cc.textAlign = 'center'; cc.fillText(data[i].m, 0, -490); cc.font = 'bold 15px Arial'; cc.fillText(data[i].t, 0, -455); cc.restore();
+                        }
+                        cc.beginPath(); cc.arc(cx, cy, 90, 0, 2*Math.PI); cc.fillStyle = '#e74c3c'; cc.fill(); cc.fillStyle = '#ffffff'; cc.font = 'bold 16px Arial'; cc.textAlign = 'center'; cc.fillText("TRUNG CUNG", cx, cy - 10); cc.fillText("ĐẠI KỊ", cx, cy + 15);
+                    } else { drawThaiCuc(cc, cx, cy, 100); }
+                } 
+                else if (type === 'code_phitinh') {
+                    cc.beginPath(); cc.arc(cx, cy, 270, 0, 2 * Math.PI); cc.lineWidth = 4; cc.strokeStyle = '#34495e'; cc.stroke(); cc.fillStyle = '#ffffff'; cc.fill(); 
+                    
+                    let v = parseInt(document.getElementById('inputVan').value) || 9; 
+                    let y = parseInt(document.getElementById('inputNam').value) || 2024;
+                    let yDiff = y - 2024; let yStar = 3 - (yDiff % 9); while(yStar <= 0) yStar += 9; while(yStar > 9) yStar -= 9;
+                    
+                    let baseChart = getFlyingStars(v, 1); 
+                    let yStars = getFlyingStars(yStar, 1);
+
+                    // Mảng xét Âm Dương của Thiên/Địa/Nhân theo số Lạc Thư
+                    // Số lẻ (1,3,7,9): Địa(+), Thiên(-), Nhân(-)
+                    // Số chẵn (2,4,6,8): Địa(-), Thiên(+), Nhân(+)
+                    const yy = {
+                        1: [1, -1, -1], 2: [-1, 1, 1], 3: [1, -1, -1], 4: [-1, 1, 1],
+                        6: [-1, 1, 1], 7: [1, -1, -1], 8: [-1, 1, 1], 9: [1, -1, -1]
+                    };
+                    
+                    // Ánh xạ 24 Sơn theo quy tắc Lượng Thiên Xích Mới
+                    const trigramMap = [1, 1, 8, 8, 8, 3, 3, 3, 2, 2, 2, 7, 7, 7, 4, 4, 4, 9, 9, 9, 6, 6, 6, 1];
+
+                    // Nhận định Sơn - Hướng từ độ số thực tế
+                    let inputDeg = parseFloat(document.getElementById('inputDegree').value) || 0;
+                    let facingAngle = (inputDeg % 360 + 360) % 360;
+                    let facingPalaceAngle = Math.round(facingAngle / 45) * 45 % 360;
+                    let sittingPalaceAngle = (facingPalaceAngle + 180) % 360;
+
+                    let facingCenter = baseChart.dirs[facingPalaceAngle] || baseChart.center;
+                    let sittingCenter = baseChart.dirs[sittingPalaceAngle] || baseChart.center;
+
+                    // Tính Nguyên Long: 0=Địa, 1=Thiên, 2=Nhân
+                    let facingIdx = Math.floor((facingAngle + 7.5) % 360 / 15);
+                    let facingYuanLong = (facingIdx + 1) % 3;
+                    let sittingIdx = (facingIdx + 12) % 24;
+                    let sittingYuanLong = (sittingIdx + 1) % 3;
+
+                    // Sơn Tinh Bay (Mountain Star)
+                    let mDir = 1;
+                    if (sittingCenter === 5) { mDir = yy[trigramMap[sittingIdx]][sittingYuanLong]; } 
+                    else { mDir = yy[sittingCenter][sittingYuanLong]; }
+                    let mountainChart = getFlyingStars(sittingCenter, mDir);
+
+                    // Hướng Tinh Bay (Facing Star)
+                    let fDir = 1;
+                    if (facingCenter === 5) { fDir = yy[trigramMap[facingIdx]][facingYuanLong]; } 
+                    else { fDir = yy[facingCenter][facingYuanLong]; }
+                    let facingChart = getFlyingStars(facingCenter, fDir);
+
+                    sectors.forEach(s => { 
+                        cc.save(); cc.translate(cx, cy); cc.rotate(s.angle * Math.PI / 180); 
+                        
+                        // Sơn Tinh (Góc Trái - Xanh Lá)
+                        cc.fillStyle = '#27ae60'; cc.font = 'bold 50px Arial'; cc.textAlign = 'center'; 
+                        cc.fillText(mountainChart.dirs[s.angle], -60, -440); 
+                        
+                        // Hướng Tinh (Góc Phải - Đỏ)
+                        cc.fillStyle = '#e74c3c'; 
+                        cc.fillText(facingChart.dirs[s.angle], 60, -440); 
+                        
+                        // Vận (Chính giữa dưới - Đen)
+                        cc.fillStyle = '#2c3e50'; cc.font = 'bold 50px Arial';
+                        cc.fillText(baseChart.dirs[s.angle], -50, -280); 
+                        
+                        // Năm (Phải dưới - Xanh dương)
+                        cc.fillStyle = '#2980b9'; cc.font = 'bold 50px Arial';
+                        cc.fillText(yStars.dirs[s.angle], 50, -280); 
+                        
+                        cc.restore(); 
+                    });
+
+                    // TRUNG CUNG
+                    cc.fillStyle = '#2c3e50'; cc.font = 'bold 20px Arial'; cc.textAlign = 'center';
+                    cc.fillText("TRUNG CUNG", cx, cy - 80);
+
+                    // Sơn Tinh Trung Cung
+                    cc.fillStyle = '#27ae60'; cc.font = 'bold 50px Arial'; 
+                    cc.fillText(mountainChart.center, cx - 55, cy - 10);
+                    
+                    // Hướng Tinh Trung Cung
+                    cc.fillStyle = '#e74c3c'; 
+                    cc.fillText(facingChart.center, cx + 55, cy - 10);
+                    
+                    // Vận Trung Cung
+                    cc.fillStyle = '#2c3e50'; cc.font = 'bold 50px Arial';
+                    cc.fillText(baseChart.center, cx -55, cy + 55);
+                    
+                    // Năm Trung Cung
+                    cc.fillStyle = '#2980b9'; cc.font = 'bold 50px Arial';
+                    cc.fillText(yStars.center, cx + 55, cy + 55);
+
+                    cc.beginPath(); cc.arc(cx, cy, 110, 0, 2*Math.PI); cc.strokeStyle = '#34495e'; cc.lineWidth = 2; cc.stroke();
+                }
+            } 
+            else if (type === 'code_24sonhuong') {
+                const sonHuong = [ { name: "Tý", angle: 0, col: "#e3f2fd" }, { name: "Quý", angle: 15, col: "#e3f2fd" }, { name: "Sửu", angle: 30, col: "#f5f5f5" }, { name: "Cấn", angle: 45, col: "#f5f5f5" }, { name: "Dần", angle: 60, col: "#e8f5e9" }, { name: "Giáp", angle: 75, col: "#e8f5e9" }, { name: "Mão", angle: 90, col: "#e8f5e9" }, { name: "Ất", angle: 105, col: "#e8f5e9" }, { name: "Thìn", angle: 120, col: "#f5f5f5" }, { name: "Khôn", angle: 135, col: "#f5f5f5" }, { name: "Tị", angle: 150, col: "#ffebee" }, { name: "Bính", angle: 165, col: "#ffebee" }, { name: "Ngọ", angle: 180, col: "#ffebee" }, { name: "Đinh", angle: 195, col: "#ffebee" }, { name: "Mùi", angle: 210, col: "#f5f5f5" }, { name: "Tốn", angle: 225, col: "#f5f5f5" }, { name: "Thân", angle: 240, col: "#fff3e0" }, { name: "Canh", angle: 255, col: "#fff3e0" }, { name: "Dậu", angle: 270, col: "#fff3e0" }, { name: "Tân", angle: 285, col: "#fff3e0" }, { name: "Tuất", angle: 300, col: "#f5f5f5" }, { name: "Càn", angle: 315, col: "#f5f5f5" }, { name: "Hợi", angle: 330, col: "#e3f2fd" }, { name: "Nhâm", angle: 345, col: "#e3f2fd" } ];
+                sonHuong.forEach(s => { const sRad = (s.angle - 7.5 - 90) * Math.PI / 180; const eRad = (s.angle + 7.5 - 90) * Math.PI / 180; cc.beginPath(); cc.moveTo(cx, cy); cc.arc(cx, cy, 530, sRad, eRad); cc.closePath(); cc.fillStyle = s.col; cc.fill(); cc.lineWidth = 1; cc.strokeStyle = '#bdc3c7'; cc.stroke(); });
+                sonHuong.forEach(s => { cc.save(); cc.translate(cx, cy); cc.rotate(s.angle * Math.PI / 180); cc.fillStyle = '#2c3e50'; cc.font = 'bold 22px Arial'; cc.textAlign = 'center'; cc.fillText(s.name, 0, -460); cc.restore(); });
+                let tsMode = document.getElementById('tsMode').value;
+                if (tsMode !== 'off') {
+                    let deg = parseFloat(document.getElementById('inputDegree').value) || 0;
+                    let X = Math.floor(((deg + 22.5) % 360) / 30); if (X < 0) X += 12;
+                    const tsData = [ 
+                        { name: "Trường Sinh", star: "Tham Lang (Cát)", water: "Nên Thủy đến" }, 
+                        { name: "Mộc Dục", star: "Văn Khúc (Hung)", water: "Nên Thủy đi" }, 
+                        { name: "Quan Đới", star: "Văn Khúc (Hung)", water: "Nên Thủy về" }, 
+                        { name: "Lâm Quan", star: "Vũ Khúc (Cát)", water: "Nên Thủy đến" }, 
+                        { name: "Đế Vượng", star: "Vũ Khúc (Cát)", water: "Nên Thủy đến" }, 
+                        { name: "Suy", star: "Cự Môn (Cát)", water: "Đến/đi tốt" }, 
+                        { name: "Bệnh", star: "Liêm Trinh (Đại Hung)", water: "Kỵ Thủy về" }, 
+                        { name: "Tử", star: "Liêm Trinh (Đại Hung)", water: "Kỵ Thủy về" }, 
+                        { name: "Mộ", star: "Phá Quân (Đại Hung)", water: "Nên Thủy đi" }, 
+                        { name: "Tuyệt", star: "Lộc Tồn (Hung)", water: "Thủy đi tốt - Thủy đến Hoàng tuyền" }, 
+                        { name: "Thai", star: "Lộc Tồn (Hung)", water: "Thủy đi tốt - Thủy đến Hoàng tuyền" }, 
+                        { name: "Dưỡng", star: "Tham Lang (Cát)", water: "Nên Thủy đến" } 
+                    ];
+                    for (let i = 0; i < 12; i++) {
+                        let si = (tsMode === 'thuan') ? (4 + i - X + 12) % 12 : (4 - (i - X) + 24) % 12; const stage = tsData[si];
+                        const sRad = (i * 30 - 22.5 - 90) * Math.PI / 180; const eRad = (i * 30 + 7.5 - 90) * Math.PI / 180;
+                        cc.beginPath(); cc.moveTo(cx, cy); cc.arc(cx, cy, 420, sRad, eRad); cc.closePath(); cc.fillStyle = (i % 2 === 0) ? '#fdf5e6' : '#fffaf0'; cc.fill(); cc.stroke();
+                        cc.save(); cc.translate(cx, cy); cc.rotate((i * 30 - 7.5) * Math.PI / 180);
+                        cc.fillStyle = (si === 4) ? '#e74c3c' : (si === 0 ? '#27ae60' : '#2c3e50'); cc.font = 'bold 18px Arial'; cc.textAlign = 'center'; cc.fillText(stage.name, 0, -390);
+                        cc.fillStyle = stage.star.includes("Hung") ? '#c0392b' : '#2980b9'; cc.font = 'bold 14px Arial'; cc.fillText(stage.star, 0, -360);
+                        
+                        cc.fillStyle = '#2c3e50'; cc.font = '14px Arial';
+                        let lines = stage.water.split(' - ');
+                        lines.forEach((line, index) => { cc.fillText(line, 0, -335 + (index * 15)); });
+                        cc.restore();
+                    }
+                }
+                cc.beginPath(); cc.arc(cx, cy, tsMode !== 'off' ? 280 : 250, 0, 2 * Math.PI); cc.fillStyle = '#ffffff'; cc.fill(); cc.strokeStyle = '#34495e'; cc.lineWidth = 2; cc.stroke(); drawThaiCuc(cc, cx, cy, 120);
+            }
+            cc.beginPath(); cc.arc(cx, cy, 530, 0, 2 * Math.PI); cc.strokeStyle = '#34495e'; cc.lineWidth = 3; cc.stroke();
+            cc.beginPath(); cc.arc(cx, cy, 565, 0, 2 * Math.PI); cc.strokeStyle = '#34495e'; cc.lineWidth = 2; cc.stroke();
+            for (let d = 0; d < 360; d++) {
+                cc.save(); cc.translate(cx, cy); cc.rotate(d * Math.PI / 180); cc.beginPath(); cc.moveTo(0, -565);
+                if (d % 10 === 0) { cc.lineTo(0, -540); cc.lineWidth = 2.5; cc.fillStyle = '#2c3e50'; cc.font = '13px Arial'; cc.textAlign = 'center'; cc.fillText(d, 0, -525); } 
+                else if (d % 5 === 0) { cc.lineTo(0, -548); cc.lineWidth = 1.5; } else { cc.lineTo(0, -554); cc.lineWidth = 1; }
+                cc.strokeStyle = d % 10 === 0 ? '#000000' : '#7f8c8d'; cc.stroke(); cc.restore();
+            }
+        }
+        
+        function drawThaiCuc(cc, cx, cy, r) {
+            cc.save(); cc.translate(cx, cy);
+            cc.beginPath(); cc.arc(0, 0, r, 0, 2 * Math.PI); cc.lineWidth = 3; cc.strokeStyle = '#34495e'; cc.stroke();
+            cc.beginPath(); cc.arc(0, 0, r, -Math.PI/2, Math.PI/2, false); cc.fillStyle = '#34495e'; cc.fill();
+            cc.beginPath(); cc.arc(0, 0, r, -Math.PI/2, Math.PI/2, true); cc.fillStyle = '#ffffff'; cc.fill();
+            cc.beginPath(); cc.arc(0, -r/2, r/2, 0, 2 * Math.PI); cc.fillStyle = '#ffffff'; cc.fill();
+            cc.beginPath(); cc.arc(0, r/2, r/2, 0, 2 * Math.PI); cc.fillStyle = '#34495e'; cc.fill();
+            cc.beginPath(); cc.arc(0, -r/2, r/6, 0, 2 * Math.PI); cc.fillStyle = '#34495e'; cc.fill();
+            cc.beginPath(); cc.arc(0, r/2, r/6, 0, 2 * Math.PI); cc.fillStyle = '#ffffff'; cc.fill();
+            cc.restore();
+        }
+    </script>
+</body>
+</html>
